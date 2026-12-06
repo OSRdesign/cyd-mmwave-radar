@@ -14,10 +14,9 @@
 #define TP_CS 33
 
 // ---- Screen -------------------------------------------------------------
-#define SCR_W 320
-#define SCR_H 240
+#define SCR_LONG 320   // panel long side; the UI size is chosen at runtime by the rotation setting
+#define SCR_SHORT 240
 #define TAB_H 26
-#define AREA_H (SCR_H - TAB_H)
 
 // ---- Timing -------------------------------------------------------------
 #define SCAN_DWELL_MS 1500   // time spent on each baud/pin candidate

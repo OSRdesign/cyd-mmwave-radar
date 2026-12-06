@@ -17,7 +17,7 @@ running on a CyberdeckZero, with no changes to that app.
 - **Table**: x, y, distance, angle, speed (cm/s), direction, resolution.
 - **Graph**: distance and speed of each target over the last 30 s.
 - **Sensor**: link state, RX pin, baud, frames per second, good/bad frame counters, raw byte counter,
-  Rescan, orientation (Normal, Mirror, Rotate 180), trails, hide held targets. Settings are saved.
+  screen rotation (0, 90, 180, 270), radar orientation (Normal, Mirror, Rotate 180), trails, hide held targets. Settings are saved.
 - **Auto-detect**: scans bauds (9600, 256000, 115200, ...) on both CN1 data pins (IO22, IO27), needs three
   valid frames in a row, then remembers the working pair. Listen-only: the firmware never transmits to the radar.
 - **Bluetooth LE bridge** (see below), one client at a time.

@@ -25,13 +25,18 @@ static Preferences prefs;
 #define C_BAD 0xF9A6
 static const uint16_t TCOL[3] = {0x3D7F /*blue*/, 0xFD20 /*amber*/, 0xBDF7 /*light grey*/};
 
+// Logical screen size follows the rotation setting (landscape 320x240, portrait 240x320).
+static int SCR_W = SCR_LONG, SCR_H = SCR_SHORT, AREA_H = SCR_SHORT - TAB_H;
+static bool portrait() { return SCR_W < SCR_H; }
+
 enum Page { P_RADAR, P_TABLE, P_GRAPH, P_SENSOR, P_COUNT };
 static const char* PAGE_NAMES[] = {"Radar", "Table", "Graph", "Sensor"};
 static Page page = P_RADAR;
 
 // ---- settings -----------------------------------------------------------
 static int rangeMode = 0;  // 0 auto, 1=2m, 2=4m, 3=6m
-static int orient = 0;     // 0 normal, 1 mirror, 2 rotate180
+static int orient = 0;     // 0 normal, 1 mirror, 2 rotate180 (radar view)
+static int rotIdx = 0;     // screen rotation, 0..3 = 0/90/180/270 degrees
 static bool trails = true, hideHeld = false, paused = false;
 
 // ---- runtime state ------------------------------------------------------
@@ -51,6 +56,7 @@ static void loadSettings() {
   prefs.begin("ui", true);
   rangeMode = prefs.getInt("range", 0);
   orient = prefs.getInt("orient", 0);
+  rotIdx = constrain(prefs.getInt("rot", 0), 0, 3);
   trails = prefs.getBool("trails", true);
   hideHeld = prefs.getBool("hide", false);
   prefs.end();
@@ -59,6 +65,7 @@ static void saveSettings() {
   prefs.begin("ui", false);
   prefs.putInt("range", rangeMode);
   prefs.putInt("orient", orient);
+  prefs.putInt("rot", rotIdx);
   prefs.putBool("trails", trails);
   prefs.putBool("hide", hideHeld);
   prefs.end();
@@ -123,7 +130,7 @@ struct Geo { int cx, oy; float sx, sy, rpx; };
 static Geo geo() {
   Geo g;
   g.cx = SCR_W / 2;
-  g.rpx = 168;
+  g.rpx = portrait() ? 128 : 168;
   bool rot = orient == 2;
   g.sx = (orient == 0) ? 1 : -1;
   g.sy = rot ? -1 : 1;
@@ -226,7 +233,38 @@ static void drawRadar() {
 }
 
 // ---- Table page ---------------------------------------------------------
+static void drawTablePortrait() {
+  spr.setTextDatum(TL_DATUM);
+  spr.setTextColor(C_DIM, C_BG);
+  spr.drawString("X m", 26, 6, 2);
+  spr.drawString("Y m", 86, 6, 2);
+  spr.drawString("Dist", 146, 6, 2);
+  for (int i = 0; i < 3; i++) {
+    int y = 32 + i * 88;
+    const Target& t = snap[i];
+    spr.fillCircle(10, y + 8, 5, TCOL[i]);
+    spr.setTextColor(t.active ? C_TXT : C_DIM, C_BG);
+    char b[24];
+    if (!t.active) {
+      spr.drawString("-- no target --", 26, y, 2);
+      continue;
+    }
+    snprintf(b, sizeof(b), "%+.2f", t.x / 1000.0f); spr.drawString(b, 26, y, 2);
+    snprintf(b, sizeof(b), "%.2f", t.y / 1000.0f); spr.drawString(b, 86, y, 2);
+    snprintf(b, sizeof(b), "%.2f", t.dist / 1000.0f); spr.drawString(b, 146, y, 2);
+    snprintf(b, sizeof(b), "Ang %+.0f", t.angle); spr.drawString(b, 26, y + 20, 2);
+    snprintf(b, sizeof(b), "%+d cm/s", t.speed); spr.drawString(b, 100, y + 20, 2);
+    spr.setTextColor(t.speed < 0 ? C_WARN : C_DIM, C_BG);
+    snprintf(b, sizeof(b), "%s%s", dirStr(t), t.held() ? " (held)" : "");
+    spr.drawString(b, 26, y + 40, 2);
+    spr.setTextColor(C_DIM, C_BG);
+    snprintf(b, sizeof(b), "res %umm", t.res);
+    spr.drawString(b, 150, y + 40, 2);
+  }
+}
+
 static void drawTable() {
+  if (portrait()) { drawTablePortrait(); return; }
   spr.setTextDatum(TL_DATUM);
   spr.setTextColor(C_DIM, C_BG);
   spr.drawString("X m", 26, 6, 2);
@@ -301,13 +339,25 @@ static void drawGraph() {
     }
   dmax = ceilf(dmax / 2000.0f) * 2000.0f;
   smax = ceilf(smax / 100.0f) * 100.0f;
-  plot(4, 96, "Distance (m) - last 30 s", gDist, 0, dmax, 0.001f, "%.0f");
-  plot(108, 100, "Speed (cm/s)", gSpd, -smax, smax, 1.0f, "%.0f");
+  int h = portrait() ? 140 : 0;
+  plot(4, h ? h : 96, "Distance (m) - last 30 s", gDist, 0, dmax, 0.001f, "%.0f");
+  plot(h ? h + 12 : 108, h ? h : 100, "Speed (cm/s)", gSpd, -smax, smax, 1.0f, "%.0f");
 }
 
 // ---- Sensor page --------------------------------------------------------
 struct Btn { int x, y, w, h; };
-static const Btn BTN[4] = {{6, 128, 150, 36}, {164, 128, 150, 36}, {6, 170, 150, 36}, {164, 170, 150, 36}};
+static Btn BTN[4];
+
+static void layoutButtons() {
+  if (portrait()) {
+    for (int i = 0; i < 4; i++) BTN[i] = {6, 124 + i * 40, SCR_W - 12, 34};
+  } else {
+    BTN[0] = {6, 128, 150, 36};
+    BTN[1] = {164, 128, 150, 36};
+    BTN[2] = {6, 170, 150, 36};
+    BTN[3] = {164, 170, 150, 36};
+  }
+}
 
 static void drawBtn(int i, const char* label) {
   const Btn& b = BTN[i];
@@ -340,7 +390,9 @@ static void drawSensor() {
   snprintf(b, sizeof(b), "BLE: %s", ble.name());
   line(C_TXT, b);
   line(ble.connected() ? C_OK : C_DIM, ble.connected() ? "BLE: client connected, streaming" : "BLE: advertising");
-  drawBtn(0, "Rescan");
+  static const char* R[] = {"0", "90", "180", "270"};
+  snprintf(b, sizeof(b), "Screen: %s deg", R[rotIdx]);
+  drawBtn(0, b);
   static const char* O[] = {"Normal", "Mirror", "Rotate 180"};
   snprintf(b, sizeof(b), "Orient: %s", O[orient]);
   drawBtn(1, b);
@@ -361,6 +413,23 @@ static void drawTabs() {
   }
 }
 
+static void applyRotation() {
+  tft.setRotation((1 + rotIdx) % 4);  // 1,2,3,0: consecutive quarter turns, 0 = original landscape
+  bool land = rotIdx % 2 == 0;
+  SCR_W = land ? SCR_LONG : SCR_SHORT;
+  SCR_H = land ? SCR_SHORT : SCR_LONG;
+  AREA_H = SCR_H - TAB_H;
+  layoutButtons();
+  spr.deleteSprite();
+  tft.fillScreen(C_BG);
+  spr.setColorDepth(8);  // 8-bit keeps the sprite at 77 KB so BLE still fits in RAM
+  if (!spr.createSprite(SCR_W, SCR_H)) {
+    tft.setTextColor(TFT_RED);
+    tft.drawString("Sprite alloc failed", 10, 10, 2);
+    while (true) delay(1000);
+  }
+}
+
 static void onTap(int x, int y) {
   if (y >= AREA_H) {
     page = (Page)constrain(x / (SCR_W / P_COUNT), 0, P_COUNT - 1);
@@ -377,7 +446,12 @@ static void onTap(int x, int y) {
     for (int i = 0; i < 4; i++) {
       const Btn& b = BTN[i];
       if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) {
-        if (i == 0) radar.rescan();
+        if (i == 0) {
+          rotIdx = (rotIdx + 1) % 4;
+          applyRotation();
+          saveSettings();
+          return;
+        }
         if (i == 1) orient = (orient + 1) % 3;
         if (i == 2) trails = !trails;
         if (i == 3) hideHeld = !hideHeld;
@@ -393,8 +467,16 @@ static void handleTouch() {
   bool t = ts.tirqTouched() && ts.touched();
   if (t && !down && millis() - lastTap > 200) {
     TS_Point p = ts.getPoint();
-    int x = constrain(map(p.x, 3700, 200, 0, SCR_W), 0, SCR_W - 1);
-    int y = constrain(map(p.y, 3800, 240, 0, SCR_H), 0, SCR_H - 1);
+    // calibrated for the original landscape view (320x240), then turned to the current rotation
+    int lx = constrain(map(p.x, 3700, 200, 0, SCR_LONG), 0, SCR_LONG - 1);
+    int ly = constrain(map(p.y, 3800, 240, 0, SCR_SHORT), 0, SCR_SHORT - 1);
+    int x, y;
+    switch (rotIdx) {
+      case 0: x = lx; y = ly; break;
+      case 1: x = ly; y = SCR_LONG - 1 - lx; break;
+      case 2: x = SCR_LONG - 1 - lx; y = SCR_SHORT - 1 - ly; break;
+      default: x = SCR_SHORT - 1 - ly; y = lx; break;
+    }
     onTap(x, y);
     lastTap = millis();
   }
@@ -404,19 +486,12 @@ static void handleTouch() {
 void uiBegin() {
   loadSettings();
   tft.init();
-  tft.setRotation(1);
-  tft.fillScreen(C_BG);
   pinMode(TFT_BL, OUTPUT);
   digitalWrite(TFT_BL, HIGH);
   touchSPI.begin(TP_CLK, TP_MISO, TP_MOSI, TP_CS);
   ts.begin(touchSPI);
-  ts.setRotation(1);
-  spr.setColorDepth(8);  // 8-bit keeps the sprite at 77 KB so BLE still fits in RAM
-  if (!spr.createSprite(SCR_W, SCR_H)) {
-    tft.setTextColor(TFT_RED);
-    tft.drawString("Sprite alloc failed", 10, 10, 2);
-    while (true) delay(1000);
-  }
+  ts.setRotation(1);  // raw touch stays in landscape; handleTouch() rotates the point
+  applyRotation();
   for (auto& a : gDist) for (auto& v : a) v = INT16_MIN;
   for (auto& a : gSpd) for (auto& v : a) v = INT16_MIN;
 }

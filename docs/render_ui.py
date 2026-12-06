@@ -130,7 +130,7 @@ def sensor(d):
     for i, (c, s) in enumerate(lines):
         txt(d, (6, 4 + 18 * i), s, c)
     boxes = [(6, 128), (164, 128), (6, 170), (164, 170)]
-    labels = ["Rescan", "Orient: Normal", "Trails: on", "Hide held: off"]
+    labels = ["Screen: 0 deg", "Orient: Normal", "Trails: on", "Hide held: off"]
     for (x, y), s in zip(boxes, labels):
         d.rounded_rectangle([x, y, x + 149, y + 35], 6, fill=BTN, outline=ACC)
         txt(d, (x + 75, y + 18), s, TXT, anchor="mm")
