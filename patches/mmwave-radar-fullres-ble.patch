@@ -1,0 +1,43 @@
+diff --git a/apps/mmwave-radar/docs/CHANGELOG.md b/apps/mmwave-radar/docs/CHANGELOG.md
+index fbb58cf..94daa8b 100644
+--- a/apps/mmwave-radar/docs/CHANGELOG.md
++++ b/apps/mmwave-radar/docs/CHANGELOG.md
+@@ -4,6 +4,9 @@ Back to the [app page](../README.md).
+ 
+ ## Changes
+ 
++- Unreleased: Bluetooth bridges that also offer the characteristic 0xfff3 (raw LD2452 / LD2450 frames at full
++  resolution, e.g. a CYD radar) are subscribed on 0xfff3 instead of 0xfff1; a real HLK-LD2451 is unchanged. Still
++  listen-only: only the notification subscription is sent.
+ - 0.1.1: on the "No radar found" page, Connection Auto names Bluetooth: the hint "Plug the sensor in or switch on its
+   Bluetooth: it is found by itself." and a Bluetooth line under TRIED (no module in range, module seen and retrying,
+   not available, no radar chosen yet); USB keeps its texts. The 320x480 header follows the launcher's narrow portrait shell: a 40 px bar and the Esc 44x30 at the left
+diff --git a/apps/mmwave-radar/src/core/ble_sys.hpp b/apps/mmwave-radar/src/core/ble_sys.hpp
+index bd2851b..d799f1e 100644
+--- a/apps/mmwave-radar/src/core/ble_sys.hpp
++++ b/apps/mmwave-radar/src/core/ble_sys.hpp
+@@ -48,6 +48,11 @@ using Ms = std::int64_t;
+ constexpr const char *kHlkNamePrefix = "HLK-LD";
+ constexpr const char *kHlkDataService = "0000fff0-0000-1000-8000-00805f9b34fb";
+ constexpr const char *kHlkDataNotify = "0000fff1-0000-1000-8000-00805f9b34fb";
++/* Optional, offered by some bridges (the CYD radar): the same service's 0xfff3 notifies the raw LD2450-family frames
++ * (AA FF 03 00 ... 55 CC) at full resolution. When it is there it is subscribed instead of 0xfff1 (which carries
++ * the LD2451 frame: whole metres, whole km/h); a real HLK-LD2451 has no 0xfff3 and nothing changes for it. The
++ * detector tries every decoder on the bytes, so no setting is needed (Sensor type Auto or LD2452 / LD2450). */
++constexpr const char *kHlkRawNotify = "0000fff3-0000-1000-8000-00805f9b34fb";
+ /* The handles BleSys gives out (above any file descriptor and the demo's handles). */
+ constexpr int kBleHandleBase = 1 << 24;
+ 
+diff --git a/apps/mmwave-radar/src/core/bluez_backend.cpp b/apps/mmwave-radar/src/core/bluez_backend.cpp
+index 82e1eb7..32403c7 100644
+--- a/apps/mmwave-radar/src/core/bluez_backend.cpp
++++ b/apps/mmwave-radar/src/core/bluez_backend.cpp
+@@ -479,6 +479,8 @@ struct BluezBackend::Impl {
+             notify_path.clear();
+             for (const auto &kv : chrs)
+                 if (kv.second.service == svc && kv.second.uuid == kHlkDataNotify) notify_path = kv.first;
++            for (const auto &kv : chrs) /* the full-resolution stream of a bridge, when it offers one */
++                if (kv.second.service == svc && kv.second.uuid == kHlkRawNotify) notify_path = kv.first;
+             if (notify_path.empty()) {
+                 subscribed(c.address, false, "no 0xfff1 characteristic: not an HLK-LD radar module");
+                 return;
