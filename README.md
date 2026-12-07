@@ -77,7 +77,7 @@ metres and speed to whole km/h.
 `cyberdeck-zero-apps` checkout: `git apply mmwave-radar-fullres-ble.patch`, then rebuild the app.
 
 Status: the firmware side is tested (a PC client received valid 30-byte frames on `0xFFF3` at ~19/s, and the
-stock app connects over `0xFFF1`). **The app patch itself has not been built or run yet.**
+stock app connects over `0xFFF1`). The app patch has been applied and tested with the mmWave Radar app on the cyberdeck.
 
 ## Project layout
 ```
